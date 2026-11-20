@@ -58,6 +58,28 @@ export class StateStore {
     if (changed) this.writeList(this.knownKey, known);
   }
 
+  /**
+   * A plugin got a new id (e.g. its npm name instead of a window global):
+   * the old one takes the new one's place in the known list and passes on
+   * its "disabled" flag.
+   */
+  rename(from: string, to: string): void {
+    if (from === to) return;
+    const known = this.getKnown();
+    const i = known.indexOf(from);
+    if (i >= 0) {
+      if (known.includes(to)) known.splice(i, 1);
+      else known[i] = to;
+      this.writeList(this.knownKey, known);
+    }
+    const disabled = this.getDisabled();
+    if (disabled.has(from)) {
+      disabled.delete(from);
+      disabled.add(to);
+      this.writeList(this.disabledKey, Array.from(disabled));
+    }
+  }
+
   /** Drops an id from both lists. */
   forget(id: string): void {
     const known = this.getKnown();

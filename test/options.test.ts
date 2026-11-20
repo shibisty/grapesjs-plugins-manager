@@ -170,6 +170,26 @@ describe('options of plugins', () => {
   });
 });
 
+describe('ids from older versions', () => {
+  it('a plugin remembered under its window global moves to its meta id (known, disabled, options)', async () => {
+    const p = contractPlugin();
+    (window as unknown as Record<string, unknown>).demoGlobalX = { default: p.fn };
+    localStorage.setItem('gjs-plugin-manager:known', JSON.stringify(['demoGlobalX', 'other']));
+    localStorage.setItem('gjs-plugin-manager:disabled', JSON.stringify(['other']));
+    localStorage.setItem('gjs-plugin-manager:options', JSON.stringify({ demoGlobalX: { title: 'Old' } }));
+    try {
+      const s = await createEditor({ plugins: ['self', p.id] });
+      editor = s.editor;
+      expect(opts('known')).toEqual([p.id, 'other']);
+      expect(s.api.list().map((x) => x.id)).toEqual([p.id, 'other']);
+      expect(opts('options')).toEqual({ [p.id]: { title: 'Old' } });
+      expect(p.seen[0]).toEqual({ title: 'Old' });
+    } finally {
+      delete (window as unknown as Record<string, unknown>).demoGlobalX;
+    }
+  });
+});
+
 describe('options form', () => {
   const open = async (plugins: unknown[], pluginsOpts: Record<string, unknown> = {}) => {
     const s = await createEditor({ plugins: plugins as never, pluginsOpts });

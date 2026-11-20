@@ -88,3 +88,29 @@ export function readDisabled(storage: Storage | null, storageKey: string): Set<s
     return new Set();
   }
 }
+
+/**
+ * Ids the same plugin had before it declared `fn.meta.id`: the window
+ * global holding it and its function name (older versions of the manager
+ * used those).
+ */
+export function legacyIds(ref: PluginRef): string[] {
+  const fn = unwrap(ref);
+  if (!fn || typeof ref === 'string') return [];
+  const out: string[] = [];
+  if (typeof window !== 'undefined') {
+    const w = window as unknown as Record<string, unknown>;
+    for (const k of Object.keys(w)) {
+      let v: unknown;
+      try {
+        v = w[k];
+      } catch {
+        continue;
+      }
+      if (v === ref || v === fn || (v && typeof v === 'object' && (v as { default?: unknown }).default === fn)) out.push(k);
+    }
+  }
+  const name = fn.name || '';
+  if (name && !name.includes(' ') && !MEANINGLESS.test(name)) out.push(name);
+  return out;
+}

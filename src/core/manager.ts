@@ -2,7 +2,7 @@ import type { Editor } from 'grapesjs';
 import type { PluginFn, PluginInfo, PluginRecord, PluginRef, PluginRepository } from '../types';
 import type { ResolvedOptions } from '../options';
 import { StateStore } from './state';
-import { getRegistry, isSelf, resolvePluginId, type PluginRegistry } from './builtin';
+import { getRegistry, isSelf, legacyIds, resolvePluginId, type PluginRegistry } from './builtin';
 import { PRELOAD_ERROR, PRELOADED_ID, getMeta } from './meta';
 import { PluginsManagerError, fullMessage } from './errors';
 import { IdbRepository, normalizeRecord } from '../storage/repository';
@@ -130,6 +130,7 @@ export class PluginsManager {
   private scanBuiltins(): void {
     const list = ((this.editor.getConfig() as { plugins?: PluginRef[] }).plugins || []) as PluginRef[];
     const meta = getMeta(list);
+    this.migrateIds(list, meta);
     const disabled = this.state.getDisabled();
     const selfIdx = list.findIndex(isSelf);
     const presentIds: string[] = [];
@@ -168,6 +169,35 @@ export class PluginsManager {
     // Keep the order of the stored "known" list (the order users are used to).
     const order = this.state.getKnown();
     this.builtins.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }
+
+  /**
+   * Plugins that now name themselves (`fn.meta.id`) were remembered under a
+   * window global or function name: move those entries (known list,
+   * "disabled", changed options) to the new id. For a string entry the
+   * registered function is checked.
+   */
+  private migrateIds(list: PluginRef[], meta: ReturnType<typeof getMeta>): void {
+    const known = this.state.getKnown();
+    const overrides = this.overrides();
+    let optionsMoved = false;
+    list.forEach((p, i) => {
+      if (isSelf(p)) return;
+      const fn = typeof p === 'string' ? (this.registry?.get(p) as PluginRef | undefined) : p;
+      if (!fn) return;
+      const id = meta?.ids.get(p) || resolvePluginId(p, i, this.registry, this.options.resolveId);
+      legacyIds(fn)
+        .filter((old) => old !== id && (known.includes(old) || overrides[old]))
+        .forEach((old) => {
+          this.state.rename(old, id);
+          if (overrides[old]) {
+            overrides[id] = { ...overrides[old], ...(overrides[id] || {}) };
+            delete overrides[old];
+            optionsMoved = true;
+          }
+        });
+    });
+    if (optionsMoved) writeOverrides(this.options.storage, this.options.storageKey, overrides);
   }
 
   /**
