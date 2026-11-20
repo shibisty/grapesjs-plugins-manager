@@ -1,11 +1,13 @@
 {
   "name": "grapesjs-plugins-manager",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "GrapesJS plugin manager: enable/disable plugins, install plugins from a zip (stored in IndexedDB) and edit plugin settings kept in localStorage.",
   "type": "module",
   "main": "./dist/grapesjs-plugins-manager.umd.cjs",
   "module": "./dist/grapesjs-plugins-manager.js",
   "types": "./dist/index.d.ts",
+  "unpkg": "./dist/grapesjs-plugins-manager.umd.js",
+  "jsdelivr": "./dist/grapesjs-plugins-manager.umd.js",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -22,7 +24,7 @@
   "sideEffects": false,
   "scripts": {
     "dev": "vite",
-    "build": "vite build && tsc -p tsconfig.json --emitDeclarationOnly",
+    "build": "vite build && tsc -p tsconfig.json --emitDeclarationOnly && node -e \"require('fs').copyFileSync('dist/grapesjs-plugins-manager.umd.cjs','dist/grapesjs-plugins-manager.umd.js')\"",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
