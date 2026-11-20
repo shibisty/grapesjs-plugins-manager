@@ -63,6 +63,7 @@ export class ManagerView {
   show(name: TabName): void {
     const pane = name === 'install' ? this.install : name === 'settings' ? this.settings : this.plugins;
     if (!pane) return;
+    if (name === 'plugins' && this.current === 'plugins' && this.plugins.form) this.plugins.openOptions(null);
     this.current = name;
     this.tabs.forEach((b, n) => b.setAttribute('aria-selected', String(n === name)));
     this.body.replaceChildren(pane.el);

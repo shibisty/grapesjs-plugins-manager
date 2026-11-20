@@ -39,6 +39,7 @@ const MEANINGLESS = /^(default|plugin|anonymous|exports|module|index|main|_?[a-z
  * A stable id for an entry of `config.plugins`:
  *  1. strings — as is (that is how GrapesJS looks them up);
  *  2. `resolveId` option;
+ *  2a. the plugin's own `fn.meta.id` (plugin contract);
  *  3. the id the function is registered under in `grapesjs.plugins`;
  *  4. the window global holding it (`grapesjsContextMenu` for UMD bundles);
  *  5. a meaningful `function.name`;
@@ -54,6 +55,8 @@ export function resolvePluginId(
   const custom = resolveId?.(ref, index);
   if (custom) return custom;
   const fn = unwrap(ref);
+  const metaId = (fn as { meta?: { id?: unknown } } | null)?.meta?.id;
+  if (typeof metaId === 'string' && metaId) return metaId;
   if (fn && registry) {
     const all = registry.getAll() || {};
     const hit = Object.keys(all).find((k) => all[k] === fn);

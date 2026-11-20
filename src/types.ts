@@ -65,6 +65,24 @@ export interface PluginInfo {
 
 /** Texts of the UI. Every key is translated, see `src/i18n/locales`. */
 export interface PluginsManagerLabels {
+  options: string;
+  back: string;
+  resetAll: string;
+  reset: string;
+  changed: string;
+  advanced: string;
+  noOptions: string;
+  jsonOnly: string;
+  badJson: string;
+  applied: string;
+  afterReload: string;
+  earlyHint: string;
+  live: string;
+  exportSettings: string;
+  importSettings: string;
+  imported: string;
+  badSettings: string;
+  byDefault: string;
   title: string;
   tabPlugins: string;
   tabInstall: string;
@@ -125,6 +143,11 @@ export interface PluginsManagerOptions {
    */
   disableInPlace?: boolean;
   /** Panel for the toolbar button. Default `options`; another panel with toolbar buttons is found automatically. */
+  /**
+   * Toolbar button (common option of this plugin family): `false` — none;
+   * `{ panel, id }`. Same as `panel` / `buttonId`, which still work.
+   */
+  button?: false | { panel?: string; id?: string };
   panel?: string;
   /** Toolbar button id. Default `plugin-manager`. `false` — no button at all. */
   buttonId?: string | false;

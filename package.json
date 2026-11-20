@@ -1,6 +1,6 @@
 {
   "name": "grapesjs-plugins-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "GrapesJS plugin manager: enable/disable plugins, install plugins from a zip (stored in IndexedDB) and edit plugin settings kept in localStorage.",
   "type": "module",
   "main": "./dist/grapesjs-plugins-manager.umd.cjs",
@@ -15,6 +15,7 @@
   },
   "files": [
     "dist",
+    "docs",
     "README.md",
     "LICENSE"
   ],

@@ -16,8 +16,12 @@
  *   grapesjs.init({ plugins: [grapesjsPluginsManager.default, ...] });
  */
 import type { Editor } from 'grapesjs';
+import type { PluginOptionsInfo } from './core/manager';
+import type { SetOptionsResult } from './contract';
+import type { SettingsFile } from './core/pluginOptions';
 import type { PluginInfo, PluginsManagerOptions } from './types';
-import { COMMAND_ID, resolveOptions } from './options';
+import { COMMAND_ID, META, VERSION, publicOptions, resolveOptions } from './options';
+import { definePlugin, registerControl } from './contract';
 import { SELF_MARK } from './core/builtin';
 import { PluginsManager } from './core/manager';
 import { filterPlugins } from './core/bootstrap';
@@ -40,7 +44,24 @@ export type {
 export type { BootstrapOptions, LoadPluginsOptions } from './core/bootstrap';
 export type { CodeRunner } from './runtime/loader';
 export type { TabName } from './ui/view';
-export { filterPlugins, loadPlugins } from './core/bootstrap';
+export { configure, filterPlugins, loadPlugins, type ConfigLike } from './core/bootstrap';
+export {
+  CONTROLS,
+  OPTIONS_EVENT,
+  applyAliases,
+  assignOptions,
+  defaultsOf,
+  definePlugin,
+  getControls,
+  registerControl,
+  type OptionField,
+  type PluginControl,
+  type PluginMeta,
+  type SetOptionsResult,
+} from './contract';
+export { OFFICIAL_SCHEMAS, officialSchema } from './schemas/official';
+export { SETTINGS_FORMAT, type SettingsFile } from './core/pluginOptions';
+export type { PluginOptionsInfo } from './core/manager';
 export { PluginsManager, EVENTS } from './core/manager';
 export { PluginsManagerError } from './core/errors';
 export { IdbRepository, MemoryRepository } from './storage/repository';
@@ -63,6 +84,16 @@ export interface PluginsManagerApi {
   readonly view: ManagerView | null;
   list(): PluginInfo[];
   isDisabled(id: string): boolean;
+  /** A plugin's options: schema, config values, the user's changes. */
+  options(id: string): PluginOptionsInfo | undefined;
+  /** Changes a plugin's options (applied live when the plugin can, else after a reload). */
+  setOptions(id: string, values: Record<string, unknown>): SetOptionsResult;
+  /** Drops the user's changes of a plugin's options. */
+  resetOptions(id: string, keys?: string[]): SetOptionsResult;
+  /** Plugin options and switched-off plugins, as a JSON-able object. */
+  exportSettings(): SettingsFile;
+  /** Loads a file made by `exportSettings()`. */
+  importSettings(input: unknown): void;
   /** Removes the button, command, listeners. Installed plugins keep running. */
   destroy(): void;
 }
@@ -90,6 +121,7 @@ function pluginsManager(editor: Editor, opts: PluginsManagerOptions = {}): void 
   registerMessages(editor);
   const t = createTranslator(editor, options.labels);
   const manager = new PluginsManager(editor, options);
+  const offControl = registerControl(editor, META, () => publicOptions(options), () => undefined);
   const install = manager.options.repository !== null;
 
   let view: ManagerView | null = null;
@@ -146,6 +178,7 @@ function pluginsManager(editor: Editor, opts: PluginsManagerOptions = {}): void 
     editor.off('load', onLoad);
     editor.off('destroy', destroy);
     manager.destroy();
+    offControl();
     try {
       if (options.buttonId !== false) {
         editor.Panels.getPanels().forEach((p: { get(prop: string): unknown }) => {
@@ -178,6 +211,11 @@ function pluginsManager(editor: Editor, opts: PluginsManagerOptions = {}): void 
     },
     list: () => manager.list(),
     isDisabled: (id) => !manager.isEnabled(id),
+    options: (id) => manager.optionsInfo(id),
+    setOptions: (id, values) => manager.setPluginOptions(id, values),
+    resetOptions: (id, keys) => manager.resetPluginOptions(id, keys),
+    exportSettings: () => manager.exportSettings(),
+    importSettings: (input) => manager.importSettings(input),
     destroy,
   };
 
@@ -205,5 +243,7 @@ function pluginsManager(editor: Editor, opts: PluginsManagerOptions = {}): void 
 /** 0.x: `grapesjsPluginManager.filter(plugins, storageKey)`. */
 (pluginsManager as unknown as Record<string, unknown>).filter = filterPlugins;
 
-export { pluginsManager };
+definePlugin(pluginsManager, META);
+
+export { pluginsManager, META, VERSION };
 export default pluginsManager;

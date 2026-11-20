@@ -9,6 +9,41 @@ import { IdbRepository, normalizeRecord } from '../storage/repository';
 import { toBytes, unzip, type ArchiveInput } from '../archive/unzip';
 import { readPluginPackage } from '../archive/package';
 import { evaluatePlugin } from '../runtime/loader';
+import { getControls, type PluginMeta, type SetOptionsResult } from '../contract';
+import { officialSchema } from '../schemas/official';
+import {
+  cloneOptions,
+  mergeOptions,
+  parseSettingsFile,
+  readOverrides,
+  sameValue,
+  writeOverrides,
+  SETTINGS_FORMAT,
+  type Options,
+  type Overrides,
+  type SettingsFile,
+} from './pluginOptions';
+
+/** A plugin's options as the Settings form shows them. */
+export interface PluginOptionsInfo {
+  id: string;
+  /** The plugin's own schema (`fn.meta`), a built-in one for official plugins, or none. */
+  meta?: PluginMeta;
+  /** Where the schema comes from. */
+  schema: 'plugin' | 'official' | 'none';
+  /** Options from the editor config (`pluginsOpts`), before the manager's changes. */
+  base: Options;
+  /** What the user changed in the manager. */
+  override: Options;
+  /** What the plugin reports it runs with (live plugins), else base + override as of start. */
+  current: Options;
+  /** The plugin takes some options without a reload (`setOptions`). */
+  live: boolean;
+  /** Keys changed since start that wait for a reload. */
+  pending: string[];
+  /** The plugin ran before the manager: its changed options apply only with `configure()`. */
+  early: boolean;
+}
 
 /** Editor events the manager triggers (`editor.on(EVENTS.change, ...)`). */
 export const EVENTS = {
@@ -24,6 +59,8 @@ export const EVENTS = {
   toggle: 'plugins-manager:toggle',
   /** payload: `{ id, error }` */
   error: 'plugins-manager:error',
+  /** A plugin's options changed in the manager; payload: `{ id, values, result }`. */
+  options: 'plugins-manager:options',
 } as const;
 
 interface Item {
@@ -48,6 +85,17 @@ export class PluginsManager {
   readonly state: StateStore;
   /** Resolves when installed plugins are loaded (or failed to). */
   readonly ready: Promise<void>;
+
+  /** Options from the config before overrides, by id. */
+  private readonly baseOpts = new Map<string, Options>();
+  /** The effective options each plugin started with, by id. */
+  private readonly startOpts = new Map<string, Options>();
+  /** Plugin functions by id (for `fn.meta`). */
+  private readonly fns = new Map<string, unknown>();
+  /** Plugins that ran before the manager (their overrides wait for `configure()`). */
+  private readonly early = new Set<string>();
+  /** Option keys changed since start that need a reload: id → keys. */
+  private readonly pendingOpts = new Map<string, Set<string>>();
 
   private readonly builtins: Item[] = [];
   private readonly installed: Item[] = [];
@@ -85,6 +133,7 @@ export class PluginsManager {
     const disabled = this.state.getDisabled();
     const selfIdx = list.findIndex(isSelf);
     const presentIds: string[] = [];
+    const overrides = this.overrides();
 
     list.forEach((p, i) => {
       if (isSelf(p)) return;
@@ -96,6 +145,8 @@ export class PluginsManager {
       const id = meta?.ids.get(p) || resolvePluginId(p, i, this.registry, this.options.resolveId);
       if (presentIds.includes(id)) return;
       presentIds.push(id);
+      this.fns.set(id, typeof p === 'string' ? this.registry?.get(p) || (globalThis as Record<string, unknown>)[p] : p);
+      this.prepareOptions(p, id, meta?.baseOptions, selfIdx >= 0 && i > selfIdx, overrides);
       const inPlace = this.options.disableInPlace && selfIdx >= 0 && i > selfIdx;
       const off = disabled.has(id);
       if (off && inPlace) list[i] = noop;
@@ -117,6 +168,54 @@ export class PluginsManager {
     // Keep the order of the stored "known" list (the order users are used to).
     const order = this.state.getKnown();
     this.builtins.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }
+
+  /**
+   * Merges the user's changes into `pluginsOpts` of a plugin that has not
+   * run yet (GrapesJS reads `pluginsOpts[entry]` right before calling each
+   * plugin, from the very object we hold). Options given by id
+   * (`pluginsOpts['my-plugin']`) also reach a plugin listed as a function.
+   */
+  private prepareOptions(entry: PluginRef, id: string, preset: Map<string, Options> | undefined, notRunYet: boolean, overrides: Overrides): void {
+    const all = this.pluginsOpts();
+    const key = entry as unknown as string;
+    if (preset?.has(id)) {
+      this.baseOpts.set(id, cloneOptions(preset.get(id)!));
+      this.startOpts.set(id, cloneOptions((all[key] as Options) || {}));
+      return;
+    }
+    const own = all[key] as Options | undefined;
+    const byId = typeof entry !== 'string' ? (all[id] as Options | undefined) : undefined;
+    const base = own || byId ? mergeOptions(byId, own) : {};
+    this.baseOpts.set(id, cloneOptions(base));
+    if (!notRunYet) {
+      this.startOpts.set(id, cloneOptions(base));
+      if (overrides[id]) this.early.add(id);
+      return;
+    }
+    const effective = mergeOptions(base, overrides[id]);
+    if (overrides[id] || (byId && !own)) all[key] = effective;
+    this.startOpts.set(id, cloneOptions(effective));
+  }
+
+  private pluginsOpts(): Record<string, unknown> {
+    const cfg = this.editor.getConfig() as { pluginsOpts?: Record<string, unknown> };
+    if (!cfg.pluginsOpts) cfg.pluginsOpts = {};
+    return cfg.pluginsOpts;
+  }
+
+  private overrides(): Overrides {
+    return readOverrides(this.options.storage, this.options.storageKey);
+  }
+
+  /** Options an installed plugin runs with: `pluginsOpts[id]` + the user's changes. */
+  private installedOptions(id: string): Options {
+    const all = this.pluginsOpts();
+    const base = (all[id] as Options) || {};
+    if (!this.baseOpts.has(id)) this.baseOpts.set(id, cloneOptions(base));
+    const effective = mergeOptions(base, this.overrides()[id]);
+    this.startOpts.set(id, cloneOptions(effective));
+    return effective;
   }
 
   // --------------------------------------------------------------- installed
@@ -167,8 +266,7 @@ export class PluginsManager {
     if (!item.rec) return;
     try {
       const fn = await evaluatePlugin(item.rec, this.registry);
-      const all = (this.editor.getConfig() as { pluginsOpts?: Record<string, unknown> }).pluginsOpts || {};
-      fn(this.editor, all[item.id] || {});
+      fn(this.editor, this.installedOptions(item.id));
       item.running = true;
       item.error = undefined;
     } catch (e) {
@@ -222,6 +320,7 @@ export class PluginsManager {
    */
   get needsReload(): boolean {
     if (this.stale.size) return true;
+    if ([...this.pendingOpts.values()].some((s) => s.size)) return true;
     return [...this.builtins, ...this.installed].some(
       (i) => i.present && i.controllable && !i.error && i.enabled !== i.running
     );
@@ -295,6 +394,146 @@ export class PluginsManager {
     if (!item || item.present) return;
     this.state.forget(id);
     this.builtins.splice(this.builtins.indexOf(item), 1);
+    this.emit(EVENTS.change, this.list());
+  }
+
+  // ----------------------------------------------------------------- options
+
+  /** A plugin's options: schema, values from the config, the user's changes. */
+  optionsInfo(id: string): PluginOptionsInfo | undefined {
+    if (!this.find(id)) return undefined;
+    const control = getControls(this.editor).get(id);
+    const fn = this.fns.get(id) as { meta?: PluginMeta; default?: { meta?: PluginMeta } } | undefined;
+    const own = control?.meta || fn?.meta || fn?.default?.meta;
+    const official = own ? undefined : officialSchema(id);
+    const base = this.baseOpts.get(id) || {};
+    const override = this.overrides()[id] || {};
+    let current: Options;
+    try {
+      current = control ? control.getOptions() : this.startOpts.get(id) || mergeOptions(base, override);
+    } catch {
+      current = this.startOpts.get(id) || {};
+    }
+    return {
+      id,
+      meta: own || official,
+      schema: own ? 'plugin' : official ? 'official' : 'none',
+      base: cloneOptions(base),
+      override: cloneOptions(override),
+      current: cloneOptions(current),
+      live: !!control && (control.meta.options || []).some((f) => f.live),
+      pending: [...(this.pendingOpts.get(id) || [])],
+      early: this.early.has(id),
+    };
+  }
+
+  /**
+   * Changes options of a plugin (top-level keys). A value equal to the
+   * config's drops the change; `undefined` drops it too. Applied right away
+   * when the plugin takes it live, otherwise after a reload.
+   */
+  setPluginOptions(id: string, values: Options): SetOptionsResult {
+    const result: SetOptionsResult = { applied: [], reload: [] };
+    if (!this.find(id)) return result;
+    const all = this.overrides();
+    // What the plugin gets without the user's change: the config's value, else the schema default.
+    const base: Options = { ...this.defaultsOf(id), ...(this.baseOpts.get(id) || {}) };
+    const start: Options = { ...this.defaultsOf(id), ...(this.startOpts.get(id) || {}) };
+    const next: Options = { ...(all[id] || {}) };
+    const changed: Options = {};
+    Object.keys(values).forEach((k) => {
+      const v = values[k];
+      const before = k in next ? next[k] : base[k];
+      if (v === undefined || sameValue(v, base[k])) delete next[k];
+      else next[k] = cloneOptions(v);
+      const after = k in next ? next[k] : base[k];
+      if (!sameValue(before, after)) changed[k] = after;
+    });
+    all[id] = next;
+    writeOverrides(this.options.storage, this.options.storageKey, all);
+    if (!Object.keys(changed).length) return result;
+
+    const control = getControls(this.editor).get(id);
+    let res: SetOptionsResult = { applied: [], reload: Object.keys(changed) };
+    if (control) {
+      try {
+        res = control.setOptions(changed);
+      } catch (e) {
+        console.error(`[plugins-manager] ${id}: setOptions failed`, e);
+      }
+    }
+    const pending = this.pendingOpts.get(id) || new Set<string>();
+    res.applied.forEach((k) => pending.delete(k));
+    res.reload.forEach((k) => {
+      // Back to what the plugin started with: nothing to reload.
+      if (sameValue(start[k], k in next ? next[k] : base[k])) pending.delete(k);
+      else pending.add(k);
+    });
+    this.pendingOpts.set(id, pending);
+    result.applied.push(...res.applied);
+    result.reload.push(...res.reload.filter((k) => pending.has(k)));
+    this.emit(EVENTS.options, { id, values: changed, result });
+    this.emit(EVENTS.change, this.list());
+    return result;
+  }
+
+  /** `{ key: default }` from the plugin's schema. */
+  private defaultsOf(id: string): Options {
+    const out: Options = {};
+    (this.optionsMeta(id)?.options || []).forEach((f) => {
+      if (f.default !== undefined) out[f.key] = f.default;
+    });
+    return out;
+  }
+
+  private optionsMeta(id: string): PluginMeta | undefined {
+    const control = getControls(this.editor).get(id);
+    const fn = this.fns.get(id) as { meta?: PluginMeta; default?: { meta?: PluginMeta } } | undefined;
+    return control?.meta || fn?.meta || fn?.default?.meta || officialSchema(id);
+  }
+
+  /** Drops the user's changes of a plugin (all, or the given keys). */
+  resetPluginOptions(id: string, keys?: string[]): SetOptionsResult {
+    const override = this.overrides()[id] || {};
+    const drop: Options = {};
+    (keys || Object.keys(override)).forEach((k) => (drop[k] = undefined));
+    return this.setPluginOptions(id, drop);
+  }
+
+  /** Everything the user set in the manager: plugin options and switched-off plugins. */
+  exportSettings(): SettingsFile {
+    return { format: SETTINGS_FORMAT, version: 1, options: this.overrides(), disabled: [...this.state.getDisabled()] };
+  }
+
+  /**
+   * Replaces the settings with a file from `exportSettings()` (object or JSON
+   * text). Takes effect after a reload, except what plugins apply live.
+   */
+  importSettings(input: unknown): void {
+    const file = parseSettingsFile(input);
+    const ids = new Set([...Object.keys(this.overrides()), ...Object.keys(file.options)]);
+    ids.forEach((id) => {
+      const wanted = file.options[id] || {};
+      const now = this.overrides()[id] || {};
+      const patch: Options = { ...wanted };
+      Object.keys(now).forEach((k) => {
+        if (!(k in wanted)) patch[k] = undefined;
+      });
+      if (this.find(id)) this.setPluginOptions(id, patch);
+      else {
+        const all = this.overrides();
+        all[id] = wanted;
+        writeOverrides(this.options.storage, this.options.storageKey, all);
+      }
+    });
+    const disabled = new Set(file.disabled);
+    [...this.state.getDisabled(), ...file.disabled].forEach((id) => {
+      const off = disabled.has(id);
+      if (this.state.isDisabled(id) === off) return;
+      this.state.setDisabled(id, off);
+      const item = this.find(id);
+      if (item) item.enabled = !off;
+    });
     this.emit(EVENTS.change, this.list());
   }
 

@@ -22,6 +22,8 @@ export interface PluginsArrayMeta {
   preloadErrors: Record<string, string>;
   /** Ids computed for the entries (so the manager sees the same ids). */
   ids: Map<unknown, string>;
+  /** `configure()`: options from the config before the manager's overrides, by id. */
+  baseOptions?: Map<string, Record<string, unknown>>;
 }
 
 type WithMeta = PluginRef[] & { [META]?: PluginsArrayMeta };

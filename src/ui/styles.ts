@@ -29,7 +29,7 @@ export const CSS = `
 .gjs-pm-badge.warn{background:rgba(255,190,0,.3)}
 .gjs-pm-btn{padding:5px 10px;border-radius:3px;border:1px solid rgba(255,255,255,.3);background:transparent;color:inherit;cursor:pointer;font:inherit}
 .gjs-pm-btn:hover{background:rgba(255,255,255,.12)}
-.gjs-pm-switch{position:relative;width:38px;height:20px;flex:none}
+.gjs-pm-switch{position:relative;display:inline-block;vertical-align:middle;width:38px;height:20px;flex:none}
 .gjs-pm-switch input{opacity:0;width:100%;height:100%;margin:0;position:absolute;cursor:pointer;z-index:1}
 .gjs-pm-switch span{position:absolute;inset:0;border-radius:10px;background:rgba(255,255,255,.25);transition:.15s}
 .gjs-pm-switch span:before{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}
@@ -54,6 +54,28 @@ textarea.gjs-pm-input{resize:vertical;min-height:30px;font-family:monospace}
 .gjs-pm-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
 .gjs-pm-chip{padding:2px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:none;color:inherit;cursor:pointer;font:inherit;font-size:12px}
 .gjs-pm-chip[aria-pressed="true"]{background:rgba(255,255,255,.18)}
+.gjs-pm-btn.changed{border-color:#d278c9}
+.gjs-pm-btn.primary{background:rgba(76,175,80,.35);border-color:#4caf50}
+.gjs-pm-badge.ok{background:rgba(76,175,80,.35)}
+.gjs-pm-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:12px 4px 4px}
+.gjs-pm-status{font-size:12px;margin-top:8px}
+.gjs-pm-toolbar .gjs-pm-status{margin:0}
+.gjs-pm-status.ok{color:#7be08a}
+.gjs-pm-status.warn{color:#ffc65c}
+.gjs-pm-status.err{color:#ff7b7b}
+.gjs-pm-options-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.gjs-pm-key{font-family:monospace;font-size:11px;font-weight:400;opacity:.6;margin-inline-start:6px}
+.gjs-pm-fields{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.gjs-pm-field{padding:6px 8px;border-radius:3px;border-inline-start:2px solid transparent}
+.gjs-pm-field.changed{border-inline-start-color:#d278c9;background:rgba(255,255,255,.04)}
+.gjs-pm-field-head{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-bottom:4px}
+.gjs-pm-field-head label{font-weight:600}
+.gjs-pm-field .gjs-pm-hint{margin-top:2px}
+.gjs-pm-link{margin-inline-start:auto;border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;font-size:12px;opacity:.8}
+.gjs-pm-code{font-family:monospace;font-size:12px}
+.gjs-pm-input.invalid{border-color:#ff7b7b}
+.gjs-pm-advanced summary{cursor:pointer;opacity:.8;margin-top:6px}
+.gjs-pm-actions{display:flex;gap:6px;margin-top:10px}
 .gjs-pm-float{position:fixed;right:12px;bottom:12px;z-index:99999;width:36px;height:36px;padding:8px;border:0;border-radius:50%;background:#d278c9;color:#fff;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 `;
 

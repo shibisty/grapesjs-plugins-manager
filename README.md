@@ -76,6 +76,29 @@ String plugins are their own ids. For functions the manager looks up, in order: 
 pluginsOpts: { [pluginsManager]: { resolveId: (p) => (p === myPlugin ? 'my-plugin' : undefined) } }
 ```
 
+### Plugin options
+
+Each plugin row has a ⚙ button: a form to change the plugin's options.
+
+- **Our plugins** (and any plugin following the [plugin contract](docs/plugin-contract.md)) describe their options themselves; options marked *live* apply at once, the others after a reload.
+- **Official GrapesJS plugins** (preset-webpage, blocks-basic, forms, navbar, tabs, countdown, custom-code, tooltip, typed, parser-postcss, style-gradient, style-bg, style-filter, plugin-export, tui-image-editor) get built-in forms; changes apply after a reload — they read options only at start.
+- **Other plugins** are edited as JSON.
+
+Changes are kept in localStorage (`gjs-plugin-manager:options`) and merged into `pluginsOpts` before the plugins run — for every plugin listed after the manager, or for all with `configure()`:
+
+```js
+import pluginsManager, { configure } from 'grapesjs-plugins-manager';
+
+grapesjs.init(configure({
+  container: '#gjs',
+  plugins: [pluginsManager, 'grapesjs-navbar', myPlugin],
+  // options may be keyed by id even for plugins listed as functions
+  pluginsOpts: { 'grapesjs-navbar': { label: 'Menu' }, 'my-plugin': { delay: 300 } },
+}));
+```
+
+"Export settings" / "Import settings" under the list save and load a JSON file with the changed options and the switched-off plugins (`exportSettings()` / `importSettings()` in the API).
+
 ### Installable plugin archive
 
 A zip with a JS bundle and, optionally, a manifest:
@@ -111,6 +134,7 @@ A zip with a JS bundle and, optionally, a manifest:
 | `repository` | IndexedDB `gjs-plugin-manager` | Where installed plugins live (`PluginRepository`); `null` turns installing off |
 | `loadInstalled` | `true` | Run installed plugins on start (when not preloaded by `loadPlugins`) |
 | `disableInPlace` | `true` | Replace disabled plugins after the manager in `config.plugins` with no-ops |
+| `button` | `{ panel: 'options', id: 'plugin-manager' }` | Toolbar button, or `false`. Same as `panel` + `buttonId` |
 | `panel` | `'options'` | Toolbar panel; another panel with toolbar buttons is found automatically |
 | `buttonId` | `'plugin-manager'` | Button id; `false` — no button (use the command) |
 | `floatingButton` | `true` | A round floating button when no toolbar panel exists |
@@ -124,6 +148,8 @@ A zip with a JS bundle and, optionally, a manifest:
 | `reload` | `location.reload()` | What the "Reload" button does |
 
 ## API
+
+Options: `options(id)`, `setOptions(id, values)` → `{ applied, reload }`, `resetOptions(id, keys?)`, `exportSettings()`, `importSettings(file)`; event `plugins-manager:options`. Contract helpers: `definePlugin`, `registerControl`, `getControls`, `OFFICIAL_SCHEMAS`.
 
 ```js
 import { getPluginsManager, EVENTS } from 'grapesjs-plugins-manager';
