@@ -78,7 +78,7 @@ export function resolveOptions(opts: PluginsManagerOptions = {}): ResolvedOption
 }
 
 /** Version of this package (checked against package.json by a test). */
-export const VERSION = '1.1.1';
+export const VERSION = '1.1.2';
 
 /** The plugin's options for forms (plugin contract). Changes apply after a reload. */
 export const META: PluginMeta = {
